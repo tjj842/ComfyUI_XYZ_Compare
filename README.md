@@ -68,6 +68,13 @@ CheckpointLoaderSimple → EmptyLatentImage → XYParameterSweep → XYImageGrid
 2. 在弹窗中搜索并勾选 LoRA；`None（不加载 LoRA，作为对照基线）` 可保留或取消，勾选顺序就是轴排列顺序。
 3. 可把另一轴设为 `LoRA 模型强度`、Seed 或 CFG，对比同一批 LoRA 在不同强度/种子/CFG 下的效果。
 
+### 单个 LoRA 强度对比 / LoRA 关键字搜索
+
+- 节点面板「固定参数」里的 **LoRA** 选择框上方提供**关键字搜索框**：输入如 `girl`、`Krea2`、`细节` 等关键字即可实时筛选下方下拉列表（支持路径匹配），按回车直接选中第一个匹配项；右侧显示匹配数量。多选窗口 `✎` 同样支持搜索。
+- 对比单个 LoRA 的模型强度：把某轴设为 `LoRA 模型强度`，点 `✎`，默认范围 `0 ~ 1`、步进 `0.2`（可修改）；然后在上方搜索并选中要对比的 LoRA。
+- 该轴只影响节点自己 `lora_name` 中选中的 LoRA，**不会**改变外部 LoRA 加载节点（如 LoRA Stack）里的强度。
+- 如果所选 LoRA 与当前 `MODEL` 架构不匹配（没有匹配到任何权重层），强度对比不会有任何效果；节点现在会直接报错提示 `LoRA '...' has no layers matching the current MODEL architecture...`，而不是静默输出相同结果。
+
 ## 节点 1：XY Parameter Sweep (Native)
 
 ### 输入
@@ -134,7 +141,8 @@ CheckpointLoaderSimple → EmptyLatentImage → XYParameterSweep → XYImageGrid
   - `Sampler / Scheduler / LoRA`：可搜索的多选列表（LoRA 的 `None` 基线置顶）。
   - `提示词（正向 / 负向）`：提示词矩阵编辑器，每行一条。
   - `Seed`：固定列表 / 每次运行随机 N 个。
-  - `Steps / CFG / LoRA 模型强度`：下限、上限、步进生成档位。
+  - `Steps / CFG / LoRA 模型强度`：下限、上限、步进生成档位（LoRA 模型强度默认 `0 / 1 / 0.2`）。
+- **固定参数 LoRA**：带关键字搜索框，实时筛选下拉列表；被轴占用时搜索框与下拉框一起禁用。
 - **联动**：某参数被 X/Y 轴占用时，对应固定控件（或 `positive` / `negative` 原生控件）自动禁用并标记「由轴控制」。
 - **拖拽/框选**：面板空白区域会把指针事件交还画布，节点仍可从标题栏或空白处拖动、框选。
 - `XYImageGrid`：`layout_info` 连接后 `columns` 控件禁用；断开后恢复可用。
@@ -148,5 +156,10 @@ CheckpointLoaderSimple → EmptyLatentImage → XYParameterSweep → XYImageGrid
 - **提示 `Unknown LoRA name` 或 `Ambiguous LoRA name`**：`lora_name` 轴里有无法匹配或匹配到多个文件的名称。推荐用 `✎` 多选；手动填写时一行一个，重名时写带目录的相对路径。
 - **提示 `No LoRA selected`**：轴参数是 `lora_name`，但 `x_values` / `y_values` 为空。点 `✎` 选择（即使只跑基线也要保留 `None`）。
 - **多 LoRA 对比图看起来只有一种结果**：检查是否只勾选了 `None`；`None` 是基线、不加载 LoRA。
+- **LoRA 模型强度对比看起来没变化**：
+  1. 确认节点面板里的固定 **LoRA** 已选中要对比的 LoRA（不是 `None`），且搜索框筛选后下拉框确实选中了它。
+  2. 该轴不控制外部 LoRA 加载节点（如 LoRA Stack）里的强度，只控制本节点 `lora_name` 选中的 LoRA。
+  3. 确认 LoRA 与当前模型架构匹配。不匹配的 LoRA 不会加载任何层；新版会在运行时报错说明，而不再静默输出一样的结果。
+  4. 节点面板状态栏在 `lora_name` 为 `None` 时会显示「⚠ 请先选择要对比的 LoRA」。
 - **随机种子每次运行都一样**：确认轴值写的是 `random:N`（而不是固定数字）。
 - **提示 latent batch 必须为 1**：把 `EmptyLatentImage` 的 `batch_size` 设为 1。

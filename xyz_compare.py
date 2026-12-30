@@ -385,6 +385,19 @@ def _format_value(value):
     return str(value)
 
 
+def _patcher_patch_count(patcher):
+    """Count weight patches inside a ModelPatcher (or CLIP.patcher)."""
+    if patcher is None:
+        return 0
+    patches = getattr(patcher, "patches", None)
+    if not patches:
+        return 0
+    try:
+        return sum(len(entries) for entries in patches.values())
+    except TypeError:
+        return 0
+
+
 def _parse_color(value, default):
     text = str(value or "").strip()
     if text.startswith("#"):
@@ -810,13 +823,24 @@ class XYParameterSweep:
                         if is_baseline:
                             model_component_cache[component_key] = (model, clip)
                         else:
-                            model_component_cache[component_key] = comfy.sd.load_lora_for_models(
+                            cell_model, cell_clip = comfy.sd.load_lora_for_models(
                                 model,
                                 clip,
                                 load_lora_file(cell_lora_name),
                                 _f(settings["lora_strength_model"]),
                                 _f(settings["lora_strength_clip"]),
                             )
+                            if (
+                                _patcher_patch_count(cell_model) == _patcher_patch_count(model)
+                                and _patcher_patch_count(getattr(cell_clip, "patcher", None))
+                                == _patcher_patch_count(getattr(clip, "patcher", None))
+                            ):
+                                raise ValueError(
+                                    f"LoRA '{cell_lora_name}' has no layers matching the current "
+                                    "MODEL/CLIP architecture, so it would not affect the output. "
+                                    "Choose a LoRA trained for this model type."
+                                )
+                            model_component_cache[component_key] = (cell_model, cell_clip)
                     cell_model, cell_clip = model_component_cache[component_key]
                     cond_lora_key = (
                         ("base",)
@@ -826,9 +850,16 @@ class XYParameterSweep:
                 elif varies_lora_model:
                     model_key = ("model", _f(settings["lora_strength_model"]))
                     if model_key not in model_component_cache:
-                        model_component_cache[model_key], _ = comfy.sd.load_lora_for_models(
+                        cell_model, _ = comfy.sd.load_lora_for_models(
                             model, None, lora, _f(settings["lora_strength_model"]), 0.0
                         )
+                        if _patcher_patch_count(cell_model) == _patcher_patch_count(model):
+                            raise ValueError(
+                                f"LoRA '{lora_name}' has no layers matching the current MODEL "
+                                "architecture, so sweeping lora_strength_model would have no "
+                                "effect. Choose a LoRA trained for this model type."
+                            )
+                        model_component_cache[model_key] = cell_model
                     cell_model = model_component_cache[model_key]
                     cell_clip = base_clip
                     cond_lora_key = ("fixed",)

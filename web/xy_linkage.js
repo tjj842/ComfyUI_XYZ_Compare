@@ -217,6 +217,8 @@ function injectStyles() {
   .xyz-sec-head .xyz-hint { font-weight: 500; text-transform: none; color: #6b7482; font-size: 10px; }
 
   .xyz-label { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 2px; color: #9aa4b2; font-size: 10px; }
+  .xyz-lora-match { color: #7f8b9b; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .xyz-field.span2 .xyz-search-lora { margin-bottom: 4px; }
 
   .xyz-input, .xyz-select, .xyz-textarea {
     width: 100%; background: #12151a; border: 1px solid #343b47; border-radius: 5px;
@@ -628,14 +630,18 @@ function openRangeEditor(node, axis, param) {
   const zh = isChinese();
   const axisLabel = axis === "y" ? "Y" : "X";
   const intOnly = param === "steps";
-  const widget = getWidget(node, param);
-  const def = widget?.value;
   const current = splitValues(getWidget(node, `${axis}_values`)?.value)
     .map((v) => Number(v))
     .filter((n) => Number.isFinite(n));
-  const minVal = current.length ? current[0] : (Number(def) || (intOnly ? 20 : 7));
-  const maxVal = current.length > 1 ? current[current.length - 1] : (Number(def) || (intOnly ? 30 : 8));
-  const stepVal = current.length > 2 ? current[1] - current[0] : (intOnly ? 5 : 2);
+  const defaults =
+    param === "lora_strength_model"
+      ? [0, 1, 0.2]
+      : param === "cfg"
+        ? [2, 8, 2]
+        : [10, 30, 5];
+  const minVal = current.length ? current[0] : defaults[0];
+  const maxVal = current.length > 1 ? current[current.length - 1] : defaults[1];
+  const stepVal = current.length > 2 ? current[1] - current[0] : defaults[2];
 
   const titleMap = {
     steps: zh ? "步数范围（Steps）" : "Steps range",
@@ -650,6 +656,17 @@ function openRangeEditor(node, axis, param) {
 
   const grid = document.createElement("div");
   grid.className = "xyz-formgrid";
+  if (param === "lora_strength_model") {
+    const picked = getWidget(node, "lora_name")?.value ?? "None";
+    const note = document.createElement("div");
+    note.className = "xyz-preview";
+    note.style.cssText = "margin-bottom:8px;";
+    note.textContent =
+      picked === "None"
+        ? (zh ? "⚠ 当前节点下方 LoRA 为 None；请先选择要对比的 LoRA，否则强度对比不会有效果。" : "⚠ LoRA is None; choose the LoRA to compare first.")
+        : (zh ? `当前要对比的 LoRA：${picked}` : `LoRA being compared: ${picked}`);
+    body.appendChild(note);
+  }
   const mkField = (label, val, step) => {
     const f = document.createElement("label");
     f.className = "xyz-minilabel";
@@ -918,7 +935,11 @@ function buildPanel(node) {
         <div class="xyz-field"><label class="xyz-label">Denoise</label><input class="xyz-input" type="number" data-f="denoise" step="0.01" min="0" max="1"></div>
         <div class="xyz-field"><label class="xyz-label">Sampler</label><select class="xyz-select" data-f="sampler_name"></select></div>
         <div class="xyz-field"><label class="xyz-label">Scheduler</label><select class="xyz-select" data-f="scheduler"></select></div>
-        <div class="xyz-field span2"><label class="xyz-label">LoRA</label><select class="xyz-select" data-f="lora_name"></select></div>
+        <div class="xyz-field span2">
+          <label class="xyz-label">LoRA <span class="xyz-lora-match" data-f="lora_match"></span></label>
+          <input class="xyz-input xyz-search-lora" type="search" data-f="lora_search" placeholder="输入关键字搜索 LoRA（筛选下方列表）" autocomplete="off">
+          <select class="xyz-select" data-f="lora_name"></select>
+        </div>
         <div class="xyz-field"><label class="xyz-label">LoRA 模型强度</label><input class="xyz-input" type="number" data-f="lora_strength_model" step="0.05"></div>
         <div class="xyz-field"><label class="xyz-label">LoRA CLIP 强度</label><input class="xyz-input" type="number" data-f="lora_strength_clip" step="0.05"></div>
       </div>
@@ -1015,6 +1036,46 @@ function wirePanelEvents(node) {
       refreshSweepPanel(node);
     });
   }
+  refs.lora_search?.addEventListener("input", () => {
+    applyLoraFilter(node);
+  });
+  refs.lora_search?.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      const first = [...refs.lora_name.options].find((o) => !o.hidden && o.value !== "None");
+      if (first) {
+        refs.lora_name.value = first.value;
+        setValue(node, "lora_name", first.value);
+        refreshSweepPanel(node);
+      }
+    }
+  });
+}
+
+function applyLoraFilter(node) {
+  const panel = node?._xyPanel;
+  if (!panel) return;
+  const { refs } = panel;
+  const select = refs.lora_name;
+  if (!select) return;
+  const current = getWidget(node, "lora_name")?.value ?? "None";
+  const query = String(refs.lora_search?.value ?? "").trim().toLowerCase();
+  let matched = 0;
+  for (const option of select.options) {
+    const value = option.value;
+    let show = true;
+    if (query) {
+      show = value === "None" || value === current || value.toLowerCase().includes(query);
+      if (value !== "None" && value !== current && value.toLowerCase().includes(query)) matched += 1;
+    }
+    option.hidden = !show;
+    option.style.display = show ? "" : "none";
+  }
+  if (refs.lora_match) {
+    if (!query) refs.lora_match.textContent = isChinese() ? `共 ${Math.max(0, select.options.length - 1)} 个` : `${Math.max(0, select.options.length - 1)} total`;
+    else if (!matched) refs.lora_match.textContent = isChinese() ? "无匹配" : "No match";
+    else refs.lora_match.textContent = isChinese() ? `匹配 ${matched} 个` : `${matched} match`;
+  }
 }
 
 function fillSelect(el, values, selected) {
@@ -1093,6 +1154,9 @@ function refreshSweepPanel(node) {
     const onAxis = axes.x === name || axes.y === name;
     if (refs[name]) refs[name].disabled = onAxis;
   }
+  const loraOnAxis = axes.x === "lora_name" || axes.y === "lora_name";
+  if (refs.lora_search) refs.lora_search.disabled = loraOnAxis;
+  applyLoraFilter(node);
   const positiveOnAxis = axes.x === "positive" || axes.y === "positive";
   const negativeOnAxis = axes.x === "negative" || axes.y === "negative";
   setNativeDisabled(node, "positive", positiveOnAxis, positiveOnAxis ? "（由 X/Y 轴控制）" : "");
@@ -1104,6 +1168,10 @@ function refreshSweepPanel(node) {
   refs["stat-count"].textContent = `${xn} × ${yn} = ${total} 张`;
   const special = [];
   if (axes.x === "lora_name" || axes.y === "lora_name") special.push("LoRA");
+  if (axes.x === "lora_strength_model" || axes.y === "lora_strength_model") {
+    const pickedLora = getWidget(node, "lora_name")?.value ?? "None";
+    special.push(pickedLora === "None" ? "⚠ 请先选择要对比的 LoRA" : "LoRA 强度");
+  }
   if (axes.x === "positive" || axes.y === "positive") special.push("提示词矩阵");
   const rawX = String(getWidget(node, "x_values")?.value ?? "");
   const rawY = String(getWidget(node, "y_values")?.value ?? "");
