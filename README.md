@@ -70,8 +70,8 @@ CheckpointLoaderSimple → EmptyLatentImage → XYParameterSweep → XYImageGrid
 
 ### 单个 LoRA 强度对比 / LoRA 关键字搜索
 
-- 节点面板「固定参数」里的 **LoRA** 选择框上方提供**关键字搜索框**：输入如 `girl`、`Krea2`、`细节` 等关键字即可实时筛选下方下拉列表（支持路径匹配），按回车直接选中第一个匹配项；右侧显示匹配数量。多选窗口 `✎` 同样支持搜索。
-- 对比单个 LoRA 的模型强度：把某轴设为 `LoRA 模型强度`，点 `✎`，默认范围 `0 ~ 1`、步进 `0.2`（可修改）；然后在上方搜索并选中要对比的 LoRA。
+- 节点面板「固定参数」里的 **LoRA** 按钮会显示当前选中的 LoRA；点击后弹出带**关键字搜索框**的单选窗口（与 LoRA 多选弹窗同样的交互）：输入 `girl`、`Krea2`、`细节` 等关键字实时过滤（支持路径匹配），点击某一行选中后按「确定」，或双击某一行、在搜索框按回车直接选中第一个匹配项。顶部 `None（不加载 LoRA）` 表示不加载。
+- 对比单个 LoRA 的模型强度：把某轴设为 `LoRA 模型强度`，点 `✎`，默认范围 `0 ~ 1`、步进 `0.2`（可修改）；然后点击上方 LoRA 按钮搜索并选中要对比的 LoRA。
 - 该轴只影响节点自己 `lora_name` 中选中的 LoRA，**不会**改变外部 LoRA 加载节点（如 LoRA Stack）里的强度。
 - 如果所选 LoRA 与当前 `MODEL` 架构不匹配（没有匹配到任何权重层），强度对比不会有任何效果；节点现在会直接报错提示 `LoRA '...' has no layers matching the current MODEL architecture...`，而不是静默输出相同结果。
 
@@ -142,7 +142,7 @@ CheckpointLoaderSimple → EmptyLatentImage → XYParameterSweep → XYImageGrid
   - `提示词（正向 / 负向）`：提示词矩阵编辑器，每行一条。
   - `Seed`：固定列表 / 每次运行随机 N 个。
   - `Steps / CFG / LoRA 模型强度`：下限、上限、步进生成档位（LoRA 模型强度默认 `0 / 1 / 0.2`）。
-- **固定参数 LoRA**：带关键字搜索框，实时筛选下拉列表；被轴占用时搜索框与下拉框一起禁用。
+- **固定参数 LoRA**：显示当前选中的 LoRA，点击打开可搜索的单选弹窗（列表置顶 `None（不加载 LoRA）`）；被 `lora_name` 轴占用时按钮禁用并显示「由轴控制」。
 - **联动**：某参数被 X/Y 轴占用时，对应固定控件（或 `positive` / `negative` 原生控件）自动禁用并标记「由轴控制」。
 - **拖拽/框选**：面板空白区域会把指针事件交还画布，节点仍可从标题栏或空白处拖动、框选。
 - `XYImageGrid`：`layout_info` 连接后 `columns` 控件禁用；断开后恢复可用。
@@ -157,7 +157,7 @@ CheckpointLoaderSimple → EmptyLatentImage → XYParameterSweep → XYImageGrid
 - **提示 `No LoRA selected`**：轴参数是 `lora_name`，但 `x_values` / `y_values` 为空。点 `✎` 选择（即使只跑基线也要保留 `None`）。
 - **多 LoRA 对比图看起来只有一种结果**：检查是否只勾选了 `None`；`None` 是基线、不加载 LoRA。
 - **LoRA 模型强度对比看起来没变化**：
-  1. 确认节点面板里的固定 **LoRA** 已选中要对比的 LoRA（不是 `None`），且搜索框筛选后下拉框确实选中了它。
+  1. 确认节点面板里的固定 **LoRA** 按钮上显示的是要对比的 LoRA（不是 `None（不加载 LoRA）`）；如果不对，点击按钮重新搜索选择。
   2. 该轴不控制外部 LoRA 加载节点（如 LoRA Stack）里的强度，只控制本节点 `lora_name` 选中的 LoRA。
   3. 确认 LoRA 与当前模型架构匹配。不匹配的 LoRA 不会加载任何层；新版会在运行时报错说明，而不再静默输出一样的结果。
   4. 节点面板状态栏在 `lora_name` 为 `None` 时会显示「⚠ 请先选择要对比的 LoRA」。

@@ -36,7 +36,7 @@ const FIXED_DOM_FIELDS = [
   "denoise",
   "sampler_name",
   "scheduler",
-  "lora_name",
+  "lora_pick",
   "lora_strength_model",
   "lora_strength_clip",
 ];
@@ -217,8 +217,16 @@ function injectStyles() {
   .xyz-sec-head .xyz-hint { font-weight: 500; text-transform: none; color: #6b7482; font-size: 10px; }
 
   .xyz-label { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 2px; color: #9aa4b2; font-size: 10px; }
-  .xyz-lora-match { color: #7f8b9b; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .xyz-field.span2 .xyz-search-lora { margin-bottom: 4px; }
+  .xyz-lora-pick {
+    width: 100%; display: flex; align-items: center; gap: 8px; text-align: left; font-family: inherit;
+    background: #12151a; border: 1px solid #343b47; border-radius: 5px; color: #e7ebf0;
+    padding: 5px 8px; font-size: 11px; line-height: 1.4; cursor: pointer;
+  }
+  .xyz-lora-pick:hover:not(:disabled) { border-color: #d8a62a; }
+  .xyz-lora-pick:disabled { opacity: 0.55; cursor: not-allowed; }
+  .xyz-lora-pick .xyz-lora-current { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .xyz-lora-pick .xyz-lora-current.none { color: #ffdc64; }
+  .xyz-lora-pick .xyz-lora-action { flex: none; color: #9aa4b2; font-size: 10px; white-space: nowrap; }
 
   .xyz-input, .xyz-select, .xyz-textarea {
     width: 100%; background: #12151a; border: 1px solid #343b47; border-radius: 5px;
@@ -505,6 +513,146 @@ function openListPicker(node, axis, param) {
   const over = showOverlay(panel);
   update();
   requestAnimationFrame(() => search.focus());
+}
+
+// ---------------------------------------------------------------------------
+// 固定参数 LoRA 单选弹窗（带关键字搜索）
+// ---------------------------------------------------------------------------
+function openLoraPicker(node) {
+  const zh = isChinese();
+  const current = getWidget(node, "lora_name")?.value ?? "None";
+  const options = ["None", ...getLoraNames(node)];
+  let pending = options.includes(current) ? current : "None";
+
+  const labelOf = (value) =>
+    value === "None"
+      ? (zh ? "None（不加载 LoRA）" : "None (no LoRA)")
+      : value;
+
+  const panel = document.createElement("div");
+  panel.className = "xyz-modal";
+
+  const head = document.createElement("div");
+  head.className = "xyz-modal-head";
+  const headWrap = document.createElement("div");
+  headWrap.style.cssText = "flex:1;min-width:0;";
+  const title = document.createElement("div");
+  title.className = "xyz-modal-title";
+  title.textContent = zh ? "选择 LoRA" : "Pick LoRA";
+  const sub = document.createElement("div");
+  sub.className = "xyz-modal-sub";
+  sub.textContent = zh
+    ? "输入关键字搜索，点击选择一个要应用的 LoRA；None 表示不加载。双击可直接选中。"
+    : "Search and click a LoRA to apply it; None means no LoRA. Double-click to pick directly.";
+  headWrap.append(title, sub);
+  const close = document.createElement("button");
+  close.type = "button";
+  close.className = "xyz-close";
+  close.textContent = "×";
+  head.append(headWrap, close);
+
+  const body = document.createElement("div");
+  body.className = "xyz-modal-body";
+
+  const search = document.createElement("input");
+  search.className = "xyz-search";
+  search.type = "search";
+  search.placeholder = zh ? "搜索 LoRA（名称 / 路径关键字）…" : "Search LoRA (name / path)…";
+  search.autocomplete = "off";
+  body.appendChild(search);
+
+  const list = document.createElement("div");
+  const rows = [];
+  let visibleCount = options.length;
+
+  for (const value of options) {
+    const label = document.createElement("label");
+    label.className = "xyz-row" + (value === "None" ? " baseline" : "");
+    const radio = document.createElement("input");
+    radio.type = "radio";
+    radio.name = "xyz-fixed-lora";
+    radio.checked = value === pending;
+    radio.addEventListener("change", () => {
+      pending = value;
+      update();
+    });
+    const name = document.createElement("span");
+    name.className = "xyz-name";
+    name.textContent = value === "None" && zh
+      ? "None（不加载 LoRA）"
+      : value === "None"
+        ? "None (no LoRA)"
+        : value;
+    name.title = value;
+    label.append(radio, name);
+    label.addEventListener("dblclick", () => {
+      pending = value;
+      radio.checked = true;
+      confirm();
+    });
+    list.appendChild(label);
+    rows.push({ value, label, radio });
+  }
+
+  function applyFilter() {
+    const q = search.value.trim().toLowerCase();
+    visibleCount = 0;
+    for (const { value, label } of rows) {
+      const show = value === "None" || !q || value.toLowerCase().includes(q);
+      label.style.display = show ? "" : "none";
+      if (show) visibleCount += 1;
+    }
+    update();
+  }
+  search.addEventListener("input", applyFilter);
+
+  const foot = makeFoot({
+    onCancel: () => over.dismiss(),
+    onConfirm: () => confirm(),
+  });
+
+  function update() {
+    for (const { value, radio } of rows) radio.checked = value === pending;
+    foot.status.textContent = zh
+      ? `显示 ${visibleCount} / ${options.length} · 当前：${labelOf(pending)}`
+      : `${visibleCount} / ${options.length} shown · current: ${labelOf(pending)}`;
+    foot.status.style.cssText = "min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;";
+    foot.status.title = labelOf(pending);
+    foot.confirm.disabled = false;
+  }
+
+  function confirm() {
+    over.dismiss();
+    setValue(node, "lora_name", pending);
+    refreshSweepPanel(node);
+  }
+
+  close.addEventListener("click", () => over.dismiss());
+  search.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter") return;
+    event.preventDefault();
+    const q = search.value.trim().toLowerCase();
+    let target = null;
+    if (q) {
+      const matched = rows.find((r) => r.value !== "None" && r.value.toLowerCase().includes(q));
+      target = matched ?? rows.find((r) => r.value === pending);
+    } else {
+      target = rows.find((r) => r.value === pending);
+    }
+    if (target) {
+      pending = target.value;
+      confirm();
+    }
+  });
+
+  body.appendChild(list);
+  panel.append(head, body, foot.foot);
+  const over = showOverlay(panel);
+  update();
+  requestAnimationFrame(() => {
+    search.focus();
+    rows.find((r) => r.value === pending)?.label.scrollIntoView({ block: "nearest" });
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -936,9 +1084,11 @@ function buildPanel(node) {
         <div class="xyz-field"><label class="xyz-label">Sampler</label><select class="xyz-select" data-f="sampler_name"></select></div>
         <div class="xyz-field"><label class="xyz-label">Scheduler</label><select class="xyz-select" data-f="scheduler"></select></div>
         <div class="xyz-field span2">
-          <label class="xyz-label">LoRA <span class="xyz-lora-match" data-f="lora_match"></span></label>
-          <input class="xyz-input xyz-search-lora" type="search" data-f="lora_search" placeholder="输入关键字搜索 LoRA（筛选下方列表）" autocomplete="off">
-          <select class="xyz-select" data-f="lora_name"></select>
+          <label class="xyz-label">LoRA</label>
+          <button type="button" class="xyz-lora-pick" data-f="lora_pick" title="点击搜索并选择 LoRA">
+            <span class="xyz-lora-current none" data-f="lora_current">None（不加载 LoRA）</span>
+            <span class="xyz-lora-action" data-f="lora_action">搜索选择…</span>
+          </button>
         </div>
         <div class="xyz-field"><label class="xyz-label">LoRA 模型强度</label><input class="xyz-input" type="number" data-f="lora_strength_model" step="0.05"></div>
         <div class="xyz-field"><label class="xyz-label">LoRA CLIP 强度</label><input class="xyz-input" type="number" data-f="lora_strength_clip" step="0.05"></div>
@@ -1030,52 +1180,16 @@ function wirePanelEvents(node) {
       }
     });
   }
-  for (const name of ["sampler_name", "scheduler", "lora_name"]) {
+  for (const name of ["sampler_name", "scheduler"]) {
     refs[name].addEventListener("change", () => {
       setValue(node, name, refs[name].value);
       refreshSweepPanel(node);
     });
   }
-  refs.lora_search?.addEventListener("input", () => {
-    applyLoraFilter(node);
+  refs.lora_pick?.addEventListener("click", () => {
+    if (refs.lora_pick.disabled) return;
+    openLoraPicker(node);
   });
-  refs.lora_search?.addEventListener("keydown", (event) => {
-    if (event.key === "Enter") {
-      event.preventDefault();
-      const first = [...refs.lora_name.options].find((o) => !o.hidden && o.value !== "None");
-      if (first) {
-        refs.lora_name.value = first.value;
-        setValue(node, "lora_name", first.value);
-        refreshSweepPanel(node);
-      }
-    }
-  });
-}
-
-function applyLoraFilter(node) {
-  const panel = node?._xyPanel;
-  if (!panel) return;
-  const { refs } = panel;
-  const select = refs.lora_name;
-  if (!select) return;
-  const current = getWidget(node, "lora_name")?.value ?? "None";
-  const query = String(refs.lora_search?.value ?? "").trim().toLowerCase();
-  let matched = 0;
-  for (const option of select.options) {
-    const value = option.value;
-    let show = true;
-    if (query) {
-      show = value === "None" || value === current || value.toLowerCase().includes(query);
-      if (value !== "None" && value !== current && value.toLowerCase().includes(query)) matched += 1;
-    }
-    option.hidden = !show;
-    option.style.display = show ? "" : "none";
-  }
-  if (refs.lora_match) {
-    if (!query) refs.lora_match.textContent = isChinese() ? `共 ${Math.max(0, select.options.length - 1)} 个` : `${Math.max(0, select.options.length - 1)} total`;
-    else if (!matched) refs.lora_match.textContent = isChinese() ? "无匹配" : "No match";
-    else refs.lora_match.textContent = isChinese() ? `匹配 ${matched} 个` : `${matched} match`;
-  }
 }
 
 function fillSelect(el, values, selected) {
@@ -1114,11 +1228,6 @@ function refreshSweepPanel(node) {
     fillSelect(refs.scheduler, getWidget(node, "scheduler")?.options?.values ?? []);
     refs.scheduler.dataset.built = "1";
   }
-  if (!refs.lora_name.dataset.built) {
-    fillSelect(refs.lora_name, ["None", ...getLoraNames(node)]);
-    refs.lora_name.dataset.built = "1";
-  }
-
   const axes = { x: getWidget(node, "x_parameter")?.value, y: getWidget(node, "y_parameter")?.value };
 
   for (const axis of ["x", "y"]) {
@@ -1148,15 +1257,28 @@ function refreshSweepPanel(node) {
   }
   refs.sampler_name.value = getWidget(node, "sampler_name")?.value ?? "";
   refs.scheduler.value = getWidget(node, "scheduler")?.value ?? "";
-  refs.lora_name.value = getWidget(node, "lora_name")?.value ?? "None";
+  const pickedLora = getWidget(node, "lora_name")?.value ?? "None";
+  if (refs.lora_current) {
+    const none = !pickedLora || pickedLora === "None";
+    refs.lora_current.textContent = none
+      ? (isChinese() ? "None（不加载 LoRA）" : "None (no LoRA)")
+      : pickedLora;
+    refs.lora_current.title = none ? "None" : pickedLora;
+    refs.lora_current.classList.toggle("none", none);
+  }
+  if (refs.lora_action) {
+    refs.lora_action.textContent = isChinese() ? "🔍 搜索选择…" : "🔍 Pick…";
+  }
 
   for (const name of FIXED_DOM_FIELDS) {
     const onAxis = axes.x === name || axes.y === name;
     if (refs[name]) refs[name].disabled = onAxis;
   }
   const loraOnAxis = axes.x === "lora_name" || axes.y === "lora_name";
-  if (refs.lora_search) refs.lora_search.disabled = loraOnAxis;
-  applyLoraFilter(node);
+  if (refs.lora_pick) refs.lora_pick.disabled = loraOnAxis;
+  if (loraOnAxis && refs.lora_action) {
+    refs.lora_action.textContent = isChinese() ? "由轴控制" : "Set by axis";
+  }
   const positiveOnAxis = axes.x === "positive" || axes.y === "positive";
   const negativeOnAxis = axes.x === "negative" || axes.y === "negative";
   setNativeDisabled(node, "positive", positiveOnAxis, positiveOnAxis ? "（由 X/Y 轴控制）" : "");
