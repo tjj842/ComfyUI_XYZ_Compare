@@ -36,9 +36,17 @@ CheckpointLoaderSimple → EmptyLatentImage → XYParameterSweep → XYImageGrid
 
 `positive` / `negative` 是节点上的**原生 STRING 文本控件**，支持外部连接：
 
-- 在节点上右键 `positive` / `negative` 控件，选择「Convert positive/negative to input」把它转成输入插槽。
-- 然后从任意输出文本（STRING）的节点（例如提示词生成器、动态提示词节点）拖线连接进来；连接后控件隐藏，直接使用外部文本。
+- 在节点上右键 `positive` / `negative` 控件，选择「Convert positive/negative to input」把它转成输入插槽，然后从任意输出文本（STRING）的节点拖线连接。
 - 未连接时仍可直接在控件里输入提示词。
+
+### 外部 CONDITIONING（Flux / Krea2 / Qwen-Image 等）
+
+对于需要特殊文本编码的模型（例如 **Krea2** 需要 12×2560=30720 特征的 Qwen3-VL 堆叠条件、Flux / Qwen-Image 也有各自编码），直接把文本接进来再内部编码会得到错误的 conditioning：
+
+- 节点提供可选输入 **`positive_cond`** / **`negative_cond`**（CONDITIONING 类型，连接后自动出现在节点输入插槽）。
+- 把一个用对应加载器（如 CLIPLoader type `krea2`）编码好的正向/负向 conditioning 接进来，节点会**直接使用外部 conditioning，跳过内部文本编码**。
+- 例如 Krea2 报错 `Krea2 expects conditioning with 12x2560=30720 features ... but got 2560` 时，就用 Krea2 的提示词编码节点把 conditioning 接到 `positive_cond` / `negative_cond`。
+- 注意：外部 conditioning 只对「未放在 X/Y 轴上的提示词」生效；如果某提示词被放到轴上做提示词矩阵，仍然按轴值文本逐格内部编码。
 
 ### 每次运行随机 N 个种子
 

@@ -651,6 +651,10 @@ class XYParameterSweep:
                     {"default": 1.0, "min": -100.0, "max": 100.0, "step": 0.05},
                 ),
             },
+            "optional": {
+                "positive_cond": ("CONDITIONING",),
+                "negative_cond": ("CONDITIONING",),
+            },
         }
 
     RETURN_TYPES = ("IMAGE", "LATENT", "XY_LAYOUT", "STRING")
@@ -665,12 +669,8 @@ class XYParameterSweep:
         return float("NaN")
 
     @staticmethod
-    def _encode(clip, positive, negative):
-        encoder = nodes.CLIPTextEncode()
-        return (
-            encoder.encode(clip, positive)[0],
-            encoder.encode(clip, negative)[0],
-        )
+    def _encode_text(clip, text):
+        return nodes.CLIPTextEncode().encode(clip, text)[0]
 
     def run(
         self,
@@ -693,8 +693,10 @@ class XYParameterSweep:
         lora_name,
         lora_strength_model,
         lora_strength_clip,
+        positive_cond=None,
+        negative_cond=None,
     ):
-        # positive / negative 可被外部连接；未连接时可能是 None，统一按空文本处理。
+        # positive / negative 可被外部 STRING 连接；未连接时可能是 None，统一按空文本处理。
         positive = positive or ""
         negative = negative or ""
         if x_parameter not in PARAMETERS or y_parameter not in PARAMETERS:
@@ -721,6 +723,8 @@ class XYParameterSweep:
 
         varies_lora_name = "lora_name" in (x_parameter, y_parameter)
         varies_lora_model = "lora_strength_model" in (x_parameter, y_parameter)
+        varies_positive = "positive" in (x_parameter, y_parameter)
+        varies_negative = "negative" in (x_parameter, y_parameter)
         if varies_lora_model and not varies_lora_name and lora_name in ("None", "", None):
             raise ValueError(
                 "Choose a LoRA in lora_name before sweeping lora_strength_model, "
@@ -790,9 +794,6 @@ class XYParameterSweep:
                 settings[x_parameter] = x_value
                 settings[y_parameter] = y_value
 
-                cell_positive = str(settings["positive"] or "")
-                cell_negative = str(settings["negative"] or "")
-
                 if varies_lora_name:
                     cell_lora_name = settings["lora_name"]
                     is_baseline = cell_lora_name in (None, "", "None")
@@ -836,12 +837,37 @@ class XYParameterSweep:
                     cell_clip = base_clip
                     cond_lora_key = ("fixed",)
 
-                condition_key = (cond_lora_key, cell_positive, cell_negative)
-                if condition_key not in condition_cache:
-                    condition_cache[condition_key] = self._encode(
-                        cell_clip, cell_positive, cell_negative
-                    )
-                current_positive, current_negative = condition_cache[condition_key]
+                # 正向 conditioning
+                if varies_positive:
+                    pos_text = str(settings["positive"] or "")
+                    pos_key = ("pos", cond_lora_key, pos_text)
+                    if pos_key not in condition_cache:
+                        condition_cache[pos_key] = self._encode_text(cell_clip, pos_text)
+                    current_positive = condition_cache[pos_key]
+                elif positive_cond is not None:
+                    current_positive = positive_cond
+                else:
+                    pos_text = str(positive or "")
+                    pos_key = ("pos", cond_lora_key, pos_text)
+                    if pos_key not in condition_cache:
+                        condition_cache[pos_key] = self._encode_text(cell_clip, pos_text)
+                    current_positive = condition_cache[pos_key]
+
+                # 负向 conditioning
+                if varies_negative:
+                    neg_text = str(settings["negative"] or "")
+                    neg_key = ("neg", cond_lora_key, neg_text)
+                    if neg_key not in condition_cache:
+                        condition_cache[neg_key] = self._encode_text(cell_clip, neg_text)
+                    current_negative = condition_cache[neg_key]
+                elif negative_cond is not None:
+                    current_negative = negative_cond
+                else:
+                    neg_text = str(negative or "")
+                    neg_key = ("neg", cond_lora_key, neg_text)
+                    if neg_key not in condition_cache:
+                        condition_cache[neg_key] = self._encode_text(cell_clip, neg_text)
+                    current_negative = condition_cache[neg_key]
 
                 sampled = nodes.common_ksampler(
                     cell_model,
